@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/supabase-server";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { expandRoleQueries } from "@/lib/anthropic";
-import { searchJobs } from "@/lib/job-source";
+import { normalize, normalizeTitle, searchJobs, type SourcedJob } from "@/lib/job-source";
+import { getStoreJobsByRole, resolveRoleQuery } from "@/lib/jobs-store";
 import { cacheKeyRole } from "@/lib/market-intel";
 import { getUsageStatus } from "@/lib/usage";
 import type { MarketIntelRegion, MarketIntelReport } from "@/lib/types";
@@ -99,56 +100,106 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ cached: true, report });
   }
 
-  // Coleta fresca: expande nomenclaturas e busca em paralelo.
-  let queries: string[];
-  try {
-    queries = await expandRoleQueries(role);
-  } catch (error) {
-    console.error("[market-intel/start] expansion", error);
-    queries = [role];
+  // ETAPA 3 da decisão 05/nov: o relatório nasce do ESTOQUE central quando
+  // ele cobre o cargo — mesma matéria-prima da aba "Vagas pro seu alvo",
+  // zero JSearch quando o corpus basta, e resiliência: se a fonte cair, o
+  // corpus segura o relatório. Hoje o estoque só cobre region "us" (onde a
+  // coleta diária roda); nas demais regiões o fluxo segue como sempre.
+  const seenKeys = new Set<string>();
+  const corpusJobs: SourcedJob[] = [];
+  if (region === "us") {
+    try {
+      const store = await getStoreJobsByRole(resolveRoleQuery(role), { days: 14, limit: 150 });
+      for (const s of store) {
+        // Mesma régua do searchJobs: JD curta não sustenta extração.
+        if (!s.description || s.description.length < 400) continue;
+        const dedupeKey = `${normalize(s.company)}|${normalizeTitle(s.title)}`;
+        if (seenKeys.has(dedupeKey)) continue;
+        seenKeys.add(dedupeKey);
+        corpusJobs.push({
+          dedupeKey,
+          title: s.title,
+          employer: s.company,
+          publisher: s.source,
+          description: s.description,
+          isRemote: true,
+          country: s.region.toUpperCase(),
+        });
+      }
+    } catch (error) {
+      // Estoque indisponível não derruba o MI — cai no fluxo de sempre.
+      console.error("MARKET_INTEL_CORPUS_READ_FAILED", { role, error: String(error) });
+    }
   }
 
-  let sourced;
-  try {
-    sourced = await searchJobs(queries, region, MAX_SOURCE_REQUESTS);
-  } catch (error) {
-    console.error("[market-intel/start] search", error);
-    return NextResponse.json(
-      { error: "Não foi possível coletar vagas agora. Tente novamente em instantes." },
-      { status: 502 },
-    );
-  }
+  // Corpus suficiente = relatório inteiro dele (custo de coleta zero).
+  const CORPUS_SUFFICIENT = 40;
+  let queries: string[] = [role];
+  let jobs: SourcedJob[];
+  if (corpusJobs.length >= CORPUS_SUFFICIENT) {
+    jobs = corpusJobs.slice(0, MAX_JOBS);
+    console.log("MARKET_INTEL_CORPUS_HIT", { role, region, corpus: corpusJobs.length, fetched: 0 });
+  } else {
+    // Coleta fresca: expande nomenclaturas e busca em paralelo — e o que o
+    // corpus tiver (mesmo pouco) entra junto, dedupado.
+    try {
+      queries = await expandRoleQueries(role);
+    } catch (error) {
+      console.error("[market-intel/start] expansion", error);
+      queries = [role];
+    }
 
-  const jobs = sourced.jobs.slice(0, MAX_JOBS);
-  if (jobs.length < 10) {
-    // Poucas vagas PORQUE A FONTE FALHOU ≠ mercado sem vagas. Quando a
-    // coleta veio bloqueada (429 = cota/rate limit do JSearch) ou quase
-    // toda falhou, a culpa não é da nomenclatura do usuário — dizer "tente
-    // outro cargo" aqui minaria a credibilidade do produto. Mensagem de
-    // indisponibilidade temporária + log pro dono agir (cota do JSearch!).
-    const sourceDown =
-      sourced.rateLimited || (sourced.requestsUsed > 0 && sourced.failedRequests >= sourced.requestsUsed);
-    if (sourceDown) {
-      console.error("MARKET_INTEL_SOURCE_UNAVAILABLE", {
-        rateLimited: sourced.rateLimited,
-        failedRequests: sourced.failedRequests,
-        requestsUsed: sourced.requestsUsed,
-      });
+    let sourced;
+    try {
+      sourced = await searchJobs(queries, region, MAX_SOURCE_REQUESTS);
+    } catch (error) {
+      console.error("[market-intel/start] search", error);
+      // Fonte fora E corpus magro: só devolve erro se nem o corpus der
+      // um relatório mínimo (ver checagem de 10 vagas abaixo).
+      sourced = { jobs: [], requestsUsed: 0, collected: 0, failedRequests: 0, rateLimited: false };
+    }
+
+    const merged: SourcedJob[] = [...sourced.jobs];
+    const mergedKeys = new Set(sourced.jobs.map((j) => j.dedupeKey));
+    for (const c of corpusJobs) {
+      if (mergedKeys.has(c.dedupeKey)) continue;
+      merged.push(c);
+    }
+    jobs = merged.slice(0, MAX_JOBS);
+    console.log("MARKET_INTEL_CORPUS_HIT", {
+      role,
+      region,
+      corpus: corpusJobs.length,
+      fetched: sourced.jobs.length,
+    });
+
+    if (jobs.length < 10) {
+      const sourceDown =
+        sourced.rateLimited ||
+        (sourced.requestsUsed > 0 && sourced.failedRequests >= sourced.requestsUsed) ||
+        sourced.requestsUsed === 0;
+      if (sourceDown) {
+        console.error("MARKET_INTEL_SOURCE_UNAVAILABLE", {
+          rateLimited: sourced.rateLimited,
+          failedRequests: sourced.failedRequests,
+          requestsUsed: sourced.requestsUsed,
+        });
+        return NextResponse.json(
+          {
+            error:
+              "Nossa coleta de vagas está com alta demanda neste momento. Tente de novo em alguns minutos — nenhum uso do seu plano foi consumido.",
+          },
+          { status: 503 },
+        );
+      }
       return NextResponse.json(
         {
           error:
-            "Nossa coleta de vagas está com alta demanda neste momento. Tente de novo em alguns minutos — nenhum uso do seu plano foi consumido.",
+            "Encontramos poucas vagas para esse cargo nessa região. Tente uma nomenclatura mais comum (em inglês) ou outra região.",
         },
-        { status: 503 },
+        { status: 422 },
       );
     }
-    return NextResponse.json(
-      {
-        error:
-          "Encontramos poucas vagas para esse cargo nessa região. Tente uma nomenclatura mais comum (em inglês) ou outra região.",
-      },
-      { status: 422 },
-    );
   }
 
   const { data: row, error: stagingError } = await admin

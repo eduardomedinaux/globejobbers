@@ -140,8 +140,12 @@ export function toStoreJob(j: JSearchJob, roleQuery: string, region: string): St
   if (j.job_is_remote !== true) return null;
   // Board republicador como "empresa" não serve — queremos o empregador
   // real. O padrão "... jobs" pega boards fora da lista.
-  if (REPUBLISHER_NAMES.has(normalize(company))) return null;
-  if (/\bjobs\b/.test(normalize(company))) return null;
+  const companyNorm = normalize(company);
+  if (REPUBLISHER_NAMES.has(companyNorm)) return null;
+  // "... jobs" com fronteira de palavra + nomes colados ("QuickJobs",
+  // visto em 25/nov na aba): board terminando em "jobs" não é empregador.
+  if (/\bjobs\b/.test(companyNorm)) return null;
+  if (/jobs$/.test(companyNorm.replace(/\s+/g, ""))) return null;
   if (isGigListing(company, applyUrl)) return null;
   // "Remote, mas só pra quem mora lá" não serve pro nosso público.
   if (isGeoRestrictedTitle(title)) return null;

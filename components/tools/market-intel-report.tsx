@@ -115,10 +115,23 @@ export function MarketIntelReportView({
         </div>
       </div>
 
-      {/* Auditabilidade — todo número acima é contável a partir das vagas */}
+      {/* Auditabilidade — todo número acima é contável a partir das vagas.
+          Com o estoque central (decisão 05/nov), as vagas que sustentam o
+          relatório são as mesmas da aba "Vagas pro seu alvo". */}
       <p className="text-center text-[12.5px] text-[#A0A09B]">
         Baseado em {report.jobsAnalyzed} vagas únicas e relevantes ({report.jobsCollected} coletadas)
         · {MARKET_INTEL_REGION_LABELS[report.region]} · {formatDate(report.generatedAt)}
+        {report.region === "us" && (
+          <>
+            {" · "}
+            <Link
+              href="/tools/jobs"
+              className="font-medium text-[#0F4D4A] underline-offset-2 hover:underline"
+            >
+              ver vagas desse mercado
+            </Link>
+          </>
+        )}
       </p>
 
       {showCta && (
