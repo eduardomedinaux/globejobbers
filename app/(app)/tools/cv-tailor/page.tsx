@@ -35,6 +35,27 @@ export default function CvTailorPage() {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [savedDoc, setSavedDoc] = useState<UserDocumentSummary | null>(null);
+  // Vaga vinda da aba "Vagas pro seu alvo" (?job=...) — segunda porta;
+  // colar link/texto continua funcionando igual (decisão 05/nov).
+  const [loadedJobLabel, setLoadedJobLabel] = useState<string | null>(null);
+
+  useEffect(() => {
+    const jobId = new URLSearchParams(window.location.search).get("job");
+    if (!jobId) return;
+    fetch(`/api/jobs/${encodeURIComponent(jobId)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const job = data?.job as
+          | { title: string; company: string; description: string }
+          | undefined;
+        if (!job) return;
+        setJobDescription(job.description);
+        setLoadedJobLabel(`${job.title} — ${job.company}`);
+      })
+      .catch(() => {
+        // Vaga expurgada/indisponível: a página segue normal, cola-se a vaga.
+      });
+  }, []);
 
   useEffect(() => {
     track("cv_tailor_viewed");
@@ -133,6 +154,11 @@ export default function CvTailorPage() {
               Cole a descrição completa da vaga. Vamos identificar automaticamente o que a empresa
               está procurando.
             </p>
+            {loadedJobLabel && (
+              <p className="rounded-lg bg-[#EAF1EF] px-3 py-2 text-[12.5px] font-medium text-[#0F4D4A]">
+                Vaga carregada: {loadedJobLabel} — pode editar abaixo se quiser.
+              </p>
+            )}
             <Textarea
               id="ct-job"
               value={jobDescription}

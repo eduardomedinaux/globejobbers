@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Briefcase,
   LayoutDashboard,
   FileText,
   Mic,
@@ -49,6 +50,8 @@ const NAV_SECTIONS: NavSection[] = [
         mobileLabel: "Mercado",
         icon: Radar,
       },
+      // Vagas do cargo-alvo, do estoque central (decisão 05/nov).
+      { href: "/tools/jobs", label: "Vagas pro seu alvo", mobileLabel: "Vagas", icon: Briefcase },
     ],
   },
   {

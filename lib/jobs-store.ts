@@ -6,6 +6,7 @@ import {
   type JSearchJob,
 } from "@/lib/job-source";
 import { getSupabaseAdmin } from "@/lib/supabase";
+import { normalize as normalizeTerm } from "@/lib/skills-plan";
 
 // Estoque central de vagas (decisão 05/nov — claude/DECISAO-2026-11-05-
 // VAGAS-NA-PLATAFORMA.md): UMA coleta, DOIS consumidores. O cron diário
@@ -237,4 +238,112 @@ export async function purgeOldStoreJobs(): Promise<void> {
   const cutoff = new Date(Date.now() - STORE_RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
   const { error } = await supabase.from("jobs").delete().lt("collected_at", cutoff);
   if (error) console.error("JOBS_STORE_PURGE_FAILED", { error: error.message });
+}
+
+// --- Leitura do estoque (aba "Vagas pro seu alvo" + MI) ---
+
+/** Links de aplicação de agregador (cadastro no meio do caminho). Não
+ * excluem a vaga — penalizam o ranking quando há alternativa direta. */
+export const AGGREGATOR_APPLY_DOMAINS = [
+  "jobgether.com",
+  "flexjobs.com",
+  "theladders.com",
+  "bebee.com",
+  "lensa.com",
+  "jobright.ai",
+  "dailyremote.com",
+  "talent.com",
+  "jooble.org",
+  "adzuna.com",
+];
+
+export function isAggregatorApplyUrl(applyUrl: string): boolean {
+  let host = "";
+  try {
+    host = new URL(applyUrl).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  return AGGREGATOR_APPLY_DOMAINS.some((d) => host === d || host.endsWith(`.${d}`));
+}
+
+function rowToStoreJob(r: Record<string, unknown>): StoreJob {
+  return {
+    jobId: r.job_id as string,
+    roleQuery: r.role_query as string,
+    region: r.region as string,
+    title: r.title as string,
+    company: r.company as string,
+    description: (r.description as string | null) ?? null,
+    salaryMin: (r.salary_min as number | null) ?? null,
+    salaryMax: (r.salary_max as number | null) ?? null,
+    salaryCurrency: (r.salary_currency as string | null) ?? null,
+    salaryPeriod: (r.salary_period as string | null) ?? null,
+    remoteScope: r.remote_scope as string,
+    applyUrl: r.apply_url as string,
+    source: (r.source as string | null) ?? "",
+    atsSlug: (r.ats_slug as string | null) ?? null,
+    postedAt: (r.posted_at as string | null) ?? null,
+  };
+}
+
+/** Vagas de um cargo na janela (default 14d), mais recentes primeiro. */
+export async function getStoreJobsByRole(
+  roleQuery: string,
+  opts: { days?: number; limit?: number } = {},
+): Promise<StoreJob[]> {
+  const supabase = getSupabaseAdmin();
+  const days = opts.days ?? 14;
+  const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+  const { data, error } = await supabase
+    .from("jobs")
+    .select("*")
+    .eq("role_query", roleQuery)
+    .gte("collected_at", cutoff)
+    .order("posted_at", { ascending: false, nullsFirst: false })
+    .limit(opts.limit ?? 40);
+  if (error) throw new Error(`jobs read: ${error.message}`);
+  return (data ?? []).map(rowToStoreJob);
+}
+
+/** Última coleta do cargo (null = nunca) — controla o on-demand da aba. */
+export async function latestCollectionAt(roleQuery: string): Promise<string | null> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("jobs")
+    .select("collected_at")
+    .eq("role_query", roleQuery)
+    .order("collected_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw new Error(`jobs latest: ${error.message}`);
+  return (data?.collected_at as string | undefined) ?? null;
+}
+
+/** Cargos do público (ver CLAUDE.md) — eixo da coleta diária do cron.
+ * Mora aqui (e não em jobs-daily) pra rota da aba poder resolver cargo
+ * sem import circular; jobs-daily reexporta. */
+export const DAILY_ROLE_QUERIES = [
+  "Product Designer",
+  "UX Designer",
+  "Marketing Manager",
+  "Sales Development Representative",
+  "Customer Success Manager",
+  "Product Manager",
+  "Frontend Developer",
+];
+
+/**
+ * Cargo-alvo livre → cargo canônico da coleta. Se o alvo "contém" um dos
+ * cargos do cron (ou vice-versa), reusa o corpus dele ("Senior Product
+ * Designer" → "Product Designer"). Senão, o próprio alvo vira role_query
+ * (coleta on-demand própria, cacheada pra todos com o mesmo alvo).
+ */
+export function resolveRoleQuery(targetRole: string): string {
+  const target = normalizeTerm(targetRole);
+  for (const canonical of DAILY_ROLE_QUERIES) {
+    const c = normalizeTerm(canonical);
+    if (target.includes(c) || c.includes(target)) return canonical;
+  }
+  return targetRole.trim().slice(0, 80);
 }

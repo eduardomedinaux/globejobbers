@@ -111,7 +111,12 @@ export type AnalyticsEvent =
   | "quiz_continue_clicked"
   // Landing do workshop (/workshop)
   | "workshop_viewed"
-  | "workshop_checkout_clicked";
+  | "workshop_checkout_clicked"
+  // Vagas pro seu alvo (estoque central — decisão 05/nov)
+  | "jobs_viewed"
+  | "jobs_apply_link_clicked"
+  | "jobs_adapt_cv_clicked"
+  | "jobs_interview_clicked";
 
 // Eventos que viram "Lead" no Meta Pixel: e-mail deixado nos teasers
 // públicos. São o sinal de conversão dos anúncios antes do cadastro.

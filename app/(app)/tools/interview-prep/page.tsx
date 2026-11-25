@@ -79,6 +79,25 @@ export default function InterviewPrepPage() {
   const jobActive = jobText.trim().length >= MIN_JOB_TEXT_CHARS;
   const jobTitle = jobActive ? deriveJobTitle(jobText) : "";
 
+  // Vaga vinda da aba "Vagas pro seu alvo" (?job=...) — segunda porta;
+  // importar por link e colar texto continuam iguais (decisão 05/nov).
+  useEffect(() => {
+    const jobId = new URLSearchParams(window.location.search).get("job");
+    if (!jobId) return;
+    fetch(`/api/jobs/${encodeURIComponent(jobId)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const job = data?.job as
+          | { title: string; company: string; description: string }
+          | undefined;
+        if (!job) return;
+        setJobText(`${job.title} — ${job.company}\n\n${job.description}`);
+      })
+      .catch(() => {
+        // Vaga indisponível: a página segue normal (link/texto).
+      });
+  }, []);
+
   async function handleImportJob() {
     const url = jobUrl.trim();
     if (!url) return;

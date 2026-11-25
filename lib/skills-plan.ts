@@ -18,7 +18,9 @@ const MAX_EVIDENCED = 12;
 const MAX_GAPS = 10;
 
 /** minúsculas + sem acentos, pro match não falhar em "Gestão"/"gestao". */
-function normalize(value: string): string {
+// Exportadas (05/nov): o match aproximado das vagas (lib/job-match-lite.ts)
+// usa a MESMA régua de matching — uma fonte, zero divergência.
+export function normalize(value: string): string {
   return value
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
@@ -31,7 +33,7 @@ function escapeRegExp(value: string): string {
 }
 
 /** O termo aparece no texto como palavra/expressão (não como pedaço de outra)? */
-function appearsIn(normalizedText: string, normalizedTerm: string): boolean {
+export function appearsIn(normalizedText: string, normalizedTerm: string): boolean {
   if (!normalizedTerm) return false;
   const re = new RegExp(`(^|[^a-z0-9])${escapeRegExp(normalizedTerm)}([^a-z0-9]|$)`);
   return re.test(normalizedText);

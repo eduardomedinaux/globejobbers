@@ -20,16 +20,10 @@ import { buildStoreJobs, toStoreJob, type StoreJob } from "@/lib/jobs-store";
 // mostra só cargo, empresa, faixa salarial e o link ORIGINAL da vaga —
 // nunca armazena nem exibe a descrição.
 
-/** Cargos do público (ver CLAUDE.md). Uma requisição por cargo. */
-export const DAILY_ROLE_QUERIES = [
-  "Product Designer",
-  "UX Designer",
-  "Marketing Manager",
-  "Sales Development Representative",
-  "Customer Success Manager",
-  "Product Manager",
-  "Frontend Developer",
-];
+/** Cargos do público — a lista mora em lib/jobs-store.ts (reexportada
+ * aqui pra não quebrar consumidores existentes). */
+export { DAILY_ROLE_QUERIES } from "@/lib/jobs-store";
+import { DAILY_ROLE_QUERIES } from "@/lib/jobs-store";
 
 /** Teto por execução — o plano PRO tem 10k/mês; isso dá ~300/mês. */
 export const DAILY_MAX_REQUESTS = 10;
