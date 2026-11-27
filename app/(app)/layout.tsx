@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/supabase-server";
 import { getSupabaseAdmin } from "@/lib/supabase";
@@ -17,7 +18,11 @@ import { AppHeader } from "@/components/dashboard/app-header";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await getCurrentUser();
   if (!user) {
-    redirect("/login");
+    // Volta pro destino original depois do login (/login → OAuth → callback
+    // já respeitam ?next=). Só caminho interno: começa com "/" e não "//".
+    const requested = headers().get("x-gj-requested-path");
+    const safe = requested && requested.startsWith("/") && !requested.startsWith("//");
+    redirect(safe ? `/login?next=${encodeURIComponent(requested)}` : "/login");
   }
 
   // Resgata grants que ficaram disponíveis depois do login (ex.: bônus do

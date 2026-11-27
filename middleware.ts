@@ -8,8 +8,24 @@ import { NextResponse, type NextRequest } from "next/server";
  * rotas em si (redirect para /login) fica no layout de app/(app) — este
  * middleware só mantém a sessão viva.
  */
+// Header interno com o caminho pedido (path + query). O layout de app/(app)
+// usa pra mandar pro login COM ?next= — sem isso, quem abria um link direto
+// pra área logada (ex.: /tools/jobs) caía no dashboard depois do login
+// (visto em 27/nov). O middleware sempre sobrescreve: o cliente não injeta.
+// (Mesmo nome lido em app/(app)/layout.tsx — mantenha os dois iguais.)
+const REQUESTED_PATH_HEADER = "x-gj-requested-path";
+
 export async function middleware(request: NextRequest) {
-  let response = NextResponse.next({ request });
+  const requestedPath = `${request.nextUrl.pathname}${request.nextUrl.search}`;
+  // Montado na hora de criar a resposta (e de novo após o refresh de
+  // cookie), pra os cookies atualizados pelo Supabase seguirem junto.
+  const nextWithPath = () => {
+    const headers = new Headers(request.headers);
+    headers.set(REQUESTED_PATH_HEADER, requestedPath);
+    return NextResponse.next({ request: { headers } });
+  };
+
+  let response = nextWithPath();
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -21,7 +37,7 @@ export async function middleware(request: NextRequest) {
         },
         setAll(cookiesToSet) {
           cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
-          response = NextResponse.next({ request });
+          response = nextWithPath();
           cookiesToSet.forEach(({ name, value, options }) =>
             response.cookies.set(name, value, options),
           );
