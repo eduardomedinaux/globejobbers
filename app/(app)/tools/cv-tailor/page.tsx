@@ -38,6 +38,9 @@ export default function CvTailorPage() {
   // Vaga vinda da aba "Vagas pro seu alvo" (?job=...) — segunda porta;
   // colar link/texto continua funcionando igual (decisão 05/nov).
   const [loadedJobLabel, setLoadedJobLabel] = useState<string | null>(null);
+  // Link ORIGINAL da vaga (27/nov): ação terciária antes de adaptar; depois
+  // do CV adaptado vira a ação PRIMÁRIA — o próximo passo é se candidatar.
+  const [loadedJob, setLoadedJob] = useState<{ jobId: string; applyUrl: string } | null>(null);
 
   useEffect(() => {
     const jobId = new URLSearchParams(window.location.search).get("job");
@@ -46,11 +49,14 @@ export default function CvTailorPage() {
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         const job = data?.job as
-          | { title: string; company: string; description: string }
+          | { title: string; company: string; description: string; applyUrl?: string }
           | undefined;
         if (!job) return;
         setJobDescription(job.description);
         setLoadedJobLabel(`${job.title} — ${job.company}`);
+        if (job.applyUrl && /^https?:\/\//.test(job.applyUrl)) {
+          setLoadedJob({ jobId, applyUrl: job.applyUrl });
+        }
       })
       .catch(() => {
         // Vaga expurgada/indisponível: a página segue normal, cola-se a vaga.
@@ -126,6 +132,10 @@ export default function CvTailorPage() {
     setCvText("");
     setCvFile(null);
     setJobDescription("");
+    // "Adaptar para outra vaga" sai da vaga carregada: o link não pode
+    // continuar apontando pra vaga anterior.
+    setLoadedJobLabel(null);
+    setLoadedJob(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
@@ -157,6 +167,23 @@ export default function CvTailorPage() {
             {loadedJobLabel && (
               <p className="rounded-lg bg-[#EAF1EF] px-3 py-2 text-[12.5px] font-medium text-[#0F4D4A]">
                 Vaga carregada: {loadedJobLabel} — pode editar abaixo se quiser.
+                {loadedJob && (
+                  <>
+                    {" "}
+                    {/* Ação terciária: antes de adaptar, o foco é o CV. */}
+                    <a
+                      href={loadedJob.applyUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() =>
+                        track("jobs_apply_link_clicked", { jobId: loadedJob.jobId, from: "cv_tailor_input" })
+                      }
+                      className="whitespace-nowrap underline underline-offset-2 hover:text-[#0B3F3C]"
+                    >
+                      Ver vaga original ↗
+                    </a>
+                  </>
+                )}
               </p>
             )}
             <Textarea
@@ -300,6 +327,29 @@ export default function CvTailorPage() {
 
       {step === "result" && result && (
         <div className="flex flex-col gap-4">
+          {/* Com o CV adaptado, o próximo passo é se candidatar: o link da
+              vaga vira a ação PRIMÁRIA, no topo do resultado. */}
+          {loadedJob && (
+            <div className="flex flex-col gap-3 rounded-2xl bg-[#0F4D4A] p-5 text-white sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="text-[15px] font-semibold">Seu CV está pronto pra esta vaga</p>
+                <p className="mt-0.5 text-[13px] leading-[1.5] text-[#CFE0DD]">
+                  Baixe o PDF abaixo e candidate-se na página original da vaga.
+                </p>
+              </div>
+              <a
+                href={loadedJob.applyUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() =>
+                  track("jobs_apply_link_clicked", { jobId: loadedJob.jobId, from: "cv_tailor_result" })
+                }
+                className="inline-flex shrink-0 items-center justify-center rounded-xl bg-white px-5 py-2.5 text-[14px] font-semibold text-[#0F4D4A] transition-colors hover:bg-[#EAF1EF]"
+              >
+                Candidatar-se à vaga ↗
+              </a>
+            </div>
+          )}
           <CvTailorResultV2View result={result} />
           {remaining !== null && (
             <p className="text-center text-[13px] text-[#8A8A85]">

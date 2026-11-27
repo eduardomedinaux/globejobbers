@@ -55,10 +55,24 @@ function formatSalary(j: JobItem): string | null {
   return `${cur} ${fmt((min ?? max) as number)}${period}`;
 }
 
+const SCOPE_COUNTRY_LABELS: Record<string, string> = {
+  US: "EUA",
+  CA: "Canadá",
+  GB: "Reino Unido",
+  BR: "Brasil",
+  MX: "México",
+  DE: "Alemanha",
+  ES: "Espanha",
+  PT: "Portugal",
+};
+
+// Mesma régua do story (lib/jobs-daily.ts): "Worldwide" só quando a vaga
+// declara; país ausente na fonte = "local não informado" (27/nov).
 function formatScope(scope: string): string {
   if (scope === "worldwide") return "Remoto · Worldwide";
   if (scope === "latam") return "Remoto · LATAM";
-  return `Remoto · ${scope}`;
+  if (scope === "unspecified") return "Remoto · local não informado";
+  return `Remoto · ${SCOPE_COUNTRY_LABELS[scope] ?? scope}`;
 }
 
 function relativeDay(postedAt: string | null): string | null {
@@ -248,10 +262,12 @@ export default function JobsPage() {
                     href={job.applyUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    onClick={() => track("jobs_apply_link_clicked", { jobId: job.jobId })}
-                    className="ml-auto flex items-center gap-1 text-[13px] font-medium text-[#6E6E72] underline-offset-2 transition-colors hover:text-[#0F4D4A] hover:underline"
+                    onClick={() => track("jobs_apply_link_clicked", { jobId: job.jobId, from: "jobs_card" })}
+                    // Ação terciária (27/nov): link sublinhado, sempre visível.
+                    // Vira primária só depois do CV adaptado (no CV Tailor).
+                    className="ml-auto flex items-center gap-1 text-[13px] font-medium text-[#6E6E72] underline underline-offset-2 transition-colors hover:text-[#0F4D4A]"
                   >
-                    Ver vaga
+                    Ver vaga original
                     <ArrowUpRight className="h-3.5 w-3.5" />
                   </a>
                 </div>
@@ -266,8 +282,10 @@ export default function JobsPage() {
           ≈ Match aproximado, por palavras-chave do seu alvo cruzadas com seu
           perfil salvo — serve de bússola, não de veredito. O match real,
           auditável requisito por requisito, sai no CV Tailor. Vagas vêm de
-          busca pública; &ldquo;Worldwide&rdquo; = sem restrição declarada pelo
-          anunciante. Sempre confira na página original.
+          busca pública. &ldquo;Worldwide&rdquo; só aparece quando a própria vaga
+          diz que é aberta pro mundo; vaga remota nos EUA costuma exigir
+          autorização de trabalho americana, mesmo sem dizer. Sempre confira
+          na página original.
         </p>
       )}
     </div>

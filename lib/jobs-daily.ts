@@ -288,8 +288,21 @@ export function displayTitle(title: string, max = 60): string {
   return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
 }
 
+const SCOPE_COUNTRY_LABELS: Record<string, string> = {
+  US: "EUA",
+  CA: "Canadá",
+  GB: "Reino Unido",
+  BR: "Brasil",
+  MX: "México",
+  DE: "Alemanha",
+  ES: "Espanha",
+  PT: "Portugal",
+};
+
+// "worldwide" só quando a vaga declara (ver deriveScope em jobs-store).
 export function formatScope(scope: string): string {
   if (scope === "worldwide") return "Remoto · Worldwide";
   if (scope === "latam") return "Remoto · LATAM";
-  return `Remoto · ${scope}`;
+  if (scope === "unspecified") return "Remoto · local não informado";
+  return `Remoto · ${SCOPE_COUNTRY_LABELS[scope] ?? scope}`;
 }

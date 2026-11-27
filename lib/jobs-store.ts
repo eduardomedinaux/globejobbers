@@ -77,12 +77,27 @@ export function isGeoRestrictedTitle(title: string): boolean {
   return GEO_RESTRICTED_TITLE.test(title);
 }
 
+/**
+ * Escopo do remoto. REGRA (27/nov, caso Komodo Health: "Fully-remote" com
+ * localização "United States of America" aparecia como Worldwide):
+ * "worldwide" só quando a vaga DIZ isso. País ausente na fonte não é
+ * promessa de vaga global — vira "unspecified" ("local não informado").
+ * "Anywhere" sozinho no JSearch é ambíguo (quase sempre remoto nos EUA),
+ * então também não conta como global.
+ */
 export function deriveScope(j: JSearchJob): string {
   const loc = normalize((j.job_location ?? "").toString());
   const title = normalize((j.job_title ?? "").toString());
-  if (/latam|latin america|américa latina/.test(`${loc} ${title}`)) return "latam";
-  if (!j.job_country || loc === "anywhere" || /worldwide|global/.test(loc)) return "worldwide";
-  return j.job_country.toString().toUpperCase().slice(0, 2);
+  const text = `${loc} ${title}`;
+  if (/latam|latin america|américa latina|america latina/.test(text)) return "latam";
+  // Na LOCALIZAÇÃO, "global" vale. No TÍTULO não: "Global Marketing
+  // Manager" em Nova York descreve o escopo do cargo, não de quem pode
+  // ser contratado. No título só contam frases inequívocas.
+  if (/\b(worldwide|global|anywhere in the world)\b/.test(loc)) return "worldwide";
+  if (/\b(worldwide|anywhere in the world|work from anywhere)\b/.test(title)) return "worldwide";
+  const country = (j.job_country ?? "").toString().trim();
+  if (country) return country.toUpperCase().slice(0, 2);
+  return "unspecified";
 }
 
 /**
